@@ -14,6 +14,7 @@ import {
   ConfirmResponseSchema,
   DeleteWorkoutResponseSchema,
   ExerciseSchema,
+  InitialStateResponseSchema,
   WorkoutSchema,
   type AgentResponse,
   type Exercise,
@@ -530,6 +531,10 @@ app.get("/health", async () => health());
 app.get("/api/exercises", async () => ({ exercises: EXERCISES }));
 
 app.get("/api/workouts", async () => ({ workouts: await loadWorkouts() }));
+
+app.get("/api/initial-state", async () =>
+  InitialStateResponseSchema.parse({ workouts: seedWorkouts(), exercises: EXERCISES }),
+);
 
 app.delete("/api/workouts/:id", async (request, reply) => {
   const parsed = z.object({ id: z.string().min(1) }).safeParse(request.params);

@@ -4,6 +4,7 @@
   DeleteWorkoutResponse,
   Exercise,
   HealthResponse,
+  InitialStateResponse,
   Workout,
 } from "@aitrainer/contracts";
 
@@ -44,6 +45,7 @@ export function createApiClient({ baseUrl, fetchImpl = fetch }: ApiClientOptions
     health: () => request<HealthResponse>("/health"),
     listExercises: () => request<{ exercises: Exercise[] }>("/api/exercises"),
     listWorkouts: () => request<{ workouts: Workout[] }>("/api/workouts"),
+    getInitialState: () => request<InitialStateResponse>("/api/initial-state"),
     deleteWorkout: (id: string) =>
       request<DeleteWorkoutResponse>(`/api/workouts/${encodeURIComponent(id)}`, { method: "DELETE" }),
     agentChat: (message: string) =>
