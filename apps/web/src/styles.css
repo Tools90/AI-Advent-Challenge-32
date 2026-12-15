@@ -58,6 +58,9 @@ p { margin-top: 0; }
 .workouts { display: grid; gap: 10px; }
 .workout { padding: 13px; border: 1px solid #22334a; border-radius: 14px; background: rgba(9, 16, 29, 0.66); }
 .workout-head { display: flex; justify-content: space-between; gap: 10px; align-items: flex-start; }
+.workout-meta { display: flex; align-items: center; gap: 6px; flex-shrink: 0; }
+.workout-meta .small { margin-right: 0; }
+.danger { border-color: #7f1d1d; background: #2b0c12; color: #fca5a5; }
 .status { padding: 3px 7px; border: 1px solid #26364d; border-radius: 999px; color: #91a3bb; font: 9px "Cascadia Code", Consolas, monospace; }
 .status.done { color: #34d399; border-color: #14532d; }
 .status.planned { color: #67e8f9; border-color: #226b7c; }

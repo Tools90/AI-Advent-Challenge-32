@@ -12,6 +12,7 @@ import {
   AgentResponseSchema,
   ConfirmRequestSchema,
   ConfirmResponseSchema,
+  DeleteWorkoutResponseSchema,
   ExerciseSchema,
   WorkoutSchema,
   type AgentResponse,
@@ -529,6 +530,18 @@ app.get("/health", async () => health());
 app.get("/api/exercises", async () => ({ exercises: EXERCISES }));
 
 app.get("/api/workouts", async () => ({ workouts: await loadWorkouts() }));
+
+app.delete("/api/workouts/:id", async (request, reply) => {
+  const parsed = z.object({ id: z.string().min(1) }).safeParse(request.params);
+  if (!parsed.success) return reply.status(400).send({ error: "Некорректный id тренировки" });
+  const workouts = await loadWorkouts();
+  const index = workouts.findIndex((item) => item.id === parsed.data.id);
+  if (index === -1) return reply.status(404).send({ error: "Тренировка не найдена" });
+  const [deleted] = workouts.splice(index, 1);
+  if (!deleted) return reply.status(404).send({ error: "Тренировка не найдена" });
+  await saveWorkouts(workouts);
+  return DeleteWorkoutResponseSchema.parse({ ok: true, deletedId: deleted.id });
+});
 
 app.post("/api/agent/chat", async (request, reply) => {
   const parsed = AgentRequestSchema.safeParse(request.body);

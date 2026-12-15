@@ -1,6 +1,7 @@
 ﻿import { useEffect, useState } from "react";
 import {
   ActivityIndicator,
+  Alert,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -28,6 +29,8 @@ type Message = {
   error?: string;
 };
 
+type Tab = "workouts" | "chat";
+
 const newId = () => Math.random().toString(36).slice(2);
 
 export default function App() {
@@ -37,6 +40,8 @@ export default function App() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
+  const [tab, setTab] = useState<Tab>("workouts");
   const [online, setOnline] = useState(false);
   const [model, setModel] = useState("AI");
 
@@ -111,6 +116,29 @@ export default function App() {
     }
   }
 
+  async function deleteWorkout(workout: Workout) {
+    setDeleting(workout.id);
+    try {
+      await api.deleteWorkout(workout.id);
+      await refresh();
+    } catch (error) {
+      Alert.alert("Не удалось удалить", error instanceof Error ? error.message : "Ошибка удаления тренировки");
+    } finally {
+      setDeleting(null);
+    }
+  }
+
+  function askDeleteWorkout(workout: Workout) {
+    Alert.alert(
+      "Удалить тренировку?",
+      `«${workout.title}» будет удалена без возможности восстановления.`,
+      [
+        { text: "Отмена", style: "cancel" },
+        { text: "Удалить", style: "destructive", onPress: () => void deleteWorkout(workout) },
+      ],
+    );
+  }
+
   return (
     <KeyboardAvoidingView style={styles.screen} behavior={Platform.OS === "ios" ? "padding" : undefined}>
       <StatusBar style="light" />
@@ -121,75 +149,119 @@ export default function App() {
           {online ? `AI online · ${model}` : "AI offline"}
         </Text>
 
-        <Text style={styles.section}>Тренировки</Text>
-        {workouts.map((workout) => (
-          <View style={styles.workout} key={workout.id}>
-            <View style={styles.row}>
-              <Text style={styles.workoutTitle}>{workout.title}</Text>
-              <Text style={styles.status}>{workout.status}</Text>
-            </View>
-            <Text style={styles.date}>{workout.date} · {workout.id}</Text>
-            {workout.items.map((item) => (
-              <Text style={styles.item} key={`${workout.id}-${item.exerciseId}`}>
-                {exercises.find((exercise) => exercise.id === item.exerciseId)?.name ?? item.exerciseId} — {item.sets}×{item.reps}
-              </Text>
-            ))}
-            {workout.notes ? <Text style={styles.notes}>{workout.notes}</Text> : null}
-          </View>
-        ))}
-
-        <Text style={styles.section}>Чат с помощником</Text>
-        <View style={styles.chat}>
-          {messages.map((message) => (
-            <View style={[styles.msg, message.role === "user" && styles.user]} key={message.id}>
-              <Text style={styles.role}>{message.role === "user" ? "ВЫ" : "AI-ТРЕНЕР"}</Text>
-              {message.loading ? (
-                <ActivityIndicator color="#67e8f9" />
-              ) : (
-                <Text style={styles.msgText}>{message.content}</Text>
-              )}
-              {message.error ? <Text style={styles.error}>{message.error}</Text> : null}
-              {(message.trace ?? []).map((item, index) => (
-                <Text style={[styles.tool, !item.ok && styles.toolBad]} key={`${item.name}-${index}`}>
-                  {item.name} {item.ok ? "✓" : "✗"} — {item.summary}
-                </Text>
-              ))}
-              {(message.pending ?? []).map((action) => (
-                <View style={styles.pending} key={action.id}>
-                  <Text style={styles.pendingText}>{action.description}</Text>
-                  <View style={styles.row}>
-                    <Pressable
-                      style={styles.primary}
-                      disabled={confirming === action.id}
-                      onPress={() => void confirm(action.id, true, message.id)}
-                    >
-                      <Text style={styles.primaryText}>Подтвердить</Text>
-                    </Pressable>
-                    <Pressable
-                      style={styles.secondary}
-                      disabled={confirming === action.id}
-                      onPress={() => void confirm(action.id, false, message.id)}
-                    >
-                      <Text style={styles.secondaryText}>Отменить</Text>
-                    </Pressable>
-                  </View>
-                </View>
-              ))}
-            </View>
-          ))}
+        <View style={styles.tabs}>
+          <Pressable
+            style={[styles.tab, tab === "workouts" && styles.tabActive]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === "workouts" }}
+            onPress={() => setTab("workouts")}
+          >
+            <Text style={[styles.tabText, tab === "workouts" && styles.tabTextActive]}>Тренировки</Text>
+          </Pressable>
+          <Pressable
+            style={[styles.tab, tab === "chat" && styles.tabActive]}
+            accessibilityRole="tab"
+            accessibilityState={{ selected: tab === "chat" }}
+            onPress={() => setTab("chat")}
+          >
+            <Text style={[styles.tabText, tab === "chat" && styles.tabTextActive]}>Чат с помощником</Text>
+          </Pressable>
         </View>
 
-        <TextInput
-          style={styles.input}
-          value={text}
-          onChangeText={setText}
-          placeholder="Например: посчитай упражнения для ног без оборудования"
-          placeholderTextColor="#50627a"
-          multiline
-        />
-        <Pressable style={[styles.primary, styles.wide, (busy || !text.trim()) && styles.disabled]} onPress={() => void send()} disabled={busy || !text.trim()}>
-          <Text style={styles.primaryText}>{busy ? "Думаю…" : "Отправить"}</Text>
-        </Pressable>
+        {tab === "workouts" && (
+          <View style={styles.tabPanel}>
+            {workouts.length === 0 ? (
+              <Text style={styles.empty}>Тренировок пока нет.</Text>
+            ) : (
+              workouts.map((workout) => (
+                <View style={styles.workout} key={workout.id}>
+                  <View style={styles.row}>
+                    <Text style={styles.workoutTitle}>{workout.title}</Text>
+                    <Text style={styles.status}>{workout.status}</Text>
+                  </View>
+                  <Text style={styles.date}>{workout.date} · {workout.id}</Text>
+                  {workout.items.map((item) => (
+                    <Text style={styles.item} key={`${workout.id}-${item.exerciseId}`}>
+                      {exercises.find((exercise) => exercise.id === item.exerciseId)?.name ?? item.exerciseId} — {item.sets}×{item.reps}
+                    </Text>
+                  ))}
+                  {workout.notes ? <Text style={styles.notes}>{workout.notes}</Text> : null}
+                  <Pressable
+                    style={[styles.deleteButton, deleting === workout.id && styles.disabled]}
+                    disabled={deleting === workout.id}
+                    onPress={() => askDeleteWorkout(workout)}
+                  >
+                    <Text style={styles.deleteText}>{deleting === workout.id ? "Удаляю…" : "Удалить"}</Text>
+                  </Pressable>
+                </View>
+              ))
+            )}
+          </View>
+        )}
+
+        {tab === "chat" && (
+          <View style={styles.tabPanel}>
+            <View style={styles.chat}>
+              {messages.length === 0 ? (
+                <Text style={styles.empty}>Напишите сообщение — AI-тренер поможет с упражнениями и тренировками.</Text>
+              ) : (
+                messages.map((message) => (
+                  <View style={[styles.msg, message.role === "user" && styles.user]} key={message.id}>
+                    <Text style={styles.role}>{message.role === "user" ? "ВЫ" : "AI-ТРЕНЕР"}</Text>
+                    {message.loading ? (
+                      <ActivityIndicator color="#67e8f9" />
+                    ) : (
+                      <Text style={styles.msgText}>{message.content}</Text>
+                    )}
+                    {message.error ? <Text style={styles.error}>{message.error}</Text> : null}
+                    {(message.trace ?? []).map((item, index) => (
+                      <Text style={[styles.tool, !item.ok && styles.toolBad]} key={`${item.name}-${index}`}>
+                        {item.name} {item.ok ? "✓" : "✗"} — {item.summary}
+                      </Text>
+                    ))}
+                    {(message.pending ?? []).map((action) => (
+                      <View style={styles.pending} key={action.id}>
+                        <Text style={styles.pendingText}>{action.description}</Text>
+                        <View style={styles.row}>
+                          <Pressable
+                            style={styles.primary}
+                            disabled={confirming === action.id}
+                            onPress={() => void confirm(action.id, true, message.id)}
+                          >
+                            <Text style={styles.primaryText}>Подтвердить</Text>
+                          </Pressable>
+                          <Pressable
+                            style={styles.secondary}
+                            disabled={confirming === action.id}
+                            onPress={() => void confirm(action.id, false, message.id)}
+                          >
+                            <Text style={styles.secondaryText}>Отменить</Text>
+                          </Pressable>
+                        </View>
+                      </View>
+                    ))}
+                  </View>
+                ))
+              )}
+            </View>
+
+            <TextInput
+              style={styles.input}
+              value={text}
+              onChangeText={setText}
+              placeholder="Например: посчитай упражнения для ног без оборудования"
+              placeholderTextColor="#50627a"
+              multiline
+            />
+            <Pressable
+              style={[styles.primary, styles.wide, (busy || !text.trim()) && styles.disabled]}
+              onPress={() => void send()}
+              disabled={busy || !text.trim()}
+            >
+              <Text style={styles.primaryText}>{busy ? "Думаю…" : "Отправить"}</Text>
+            </Pressable>
+          </View>
+        )}
       </ScrollView>
     </KeyboardAvoidingView>
   );
@@ -203,6 +275,13 @@ const styles = StyleSheet.create({
   health: { alignSelf: "flex-start", borderWidth: 1, borderRadius: 999, paddingHorizontal: 10, paddingVertical: 6, fontSize: 10, fontFamily: Platform.OS === "ios" ? "Courier" : "monospace" },
   online: { color: "#34d399", borderColor: "#14532d", backgroundColor: "#052e1b" },
   offline: { color: "#fb7185", borderColor: "#7f1d1d", backgroundColor: "#2b0c12" },
+  tabs: { flexDirection: "row", gap: 6, marginTop: 8, padding: 4, borderWidth: 1, borderColor: "#22334a", borderRadius: 12, backgroundColor: "#0b1422" },
+  tab: { flex: 1, alignItems: "center", borderRadius: 9, paddingHorizontal: 8, paddingVertical: 10 },
+  tabActive: { backgroundColor: "#12345c" },
+  tabText: { color: "#91a3bb", fontSize: 12, fontWeight: "700", textAlign: "center" },
+  tabTextActive: { color: "#e8eef8" },
+  tabPanel: { gap: 10, marginTop: 8 },
+  empty: { color: "#7d91aa", fontSize: 12, lineHeight: 18 },
   section: { color: "#91a3bb", fontSize: 11, fontWeight: "700", letterSpacing: 1.3, textTransform: "uppercase", marginTop: 12 },
   workout: { padding: 13, borderWidth: 1, borderColor: "#22334a", borderRadius: 14, backgroundColor: "#0b1422", gap: 4 },
   row: { flexDirection: "row", justifyContent: "space-between", alignItems: "center", gap: 8 },
@@ -211,6 +290,8 @@ const styles = StyleSheet.create({
   date: { color: "#697d96", fontSize: 10, fontFamily: Platform.OS === "ios" ? "Courier" : "monospace", marginBottom: 4 },
   item: { color: "#b3c1d4", fontSize: 12, lineHeight: 19 },
   notes: { color: "#7d91aa", fontSize: 11, lineHeight: 17, marginTop: 4 },
+  deleteButton: { alignSelf: "flex-end", borderWidth: 1, borderColor: "#7f1d1d", backgroundColor: "#2b0c12", borderRadius: 8, paddingHorizontal: 10, paddingVertical: 6, marginTop: 4 },
+  deleteText: { color: "#fca5a5", fontSize: 11, fontWeight: "700" },
   chat: { gap: 9 },
   msg: { padding: 12, borderWidth: 1, borderColor: "#22334a", borderRadius: 13, backgroundColor: "#0b1422", gap: 5 },
   user: { backgroundColor: "#12345c", borderColor: "#1d4ed8" },

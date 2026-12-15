@@ -1,6 +1,7 @@
 ﻿import type {
   AgentResponse,
   ConfirmResponse,
+  DeleteWorkoutResponse,
   Exercise,
   HealthResponse,
   Workout,
@@ -43,6 +44,8 @@ export function createApiClient({ baseUrl, fetchImpl = fetch }: ApiClientOptions
     health: () => request<HealthResponse>("/health"),
     listExercises: () => request<{ exercises: Exercise[] }>("/api/exercises"),
     listWorkouts: () => request<{ workouts: Workout[] }>("/api/workouts"),
+    deleteWorkout: (id: string) =>
+      request<DeleteWorkoutResponse>(`/api/workouts/${encodeURIComponent(id)}`, { method: "DELETE" }),
     agentChat: (message: string) =>
       request<AgentResponse>("/api/agent/chat", {
         method: "POST",

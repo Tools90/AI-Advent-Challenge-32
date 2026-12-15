@@ -25,6 +25,7 @@ export function App() {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
   const [confirming, setConfirming] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<string | null>(null);
   const [error, setError] = useState("");
   const [health, setHealth] = useState<HealthResponse | null>(null);
 
@@ -107,6 +108,20 @@ export function App() {
       setError(reason instanceof Error ? reason.message : "Ошибка подтверждения");
     } finally {
       setConfirming(null);
+    }
+  }
+
+  async function deleteWorkout(workout: Workout) {
+    if (!window.confirm(`Удалить тренировку «${workout.title}»? Это действие нельзя отменить.`)) return;
+    setDeleting(workout.id);
+    setError("");
+    try {
+      await api.deleteWorkout(workout.id);
+      await refresh();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "Ошибка удаления тренировки");
+    } finally {
+      setDeleting(null);
     }
   }
 
@@ -202,7 +217,16 @@ export function App() {
                 <article className="workout" key={workout.id}>
                   <div className="workout-head">
                     <h3>{workout.title}</h3>
-                    <span className={`status ${workout.status}`}>{workout.status}</span>
+                    <div className="workout-meta">
+                      <span className={`status ${workout.status}`}>{workout.status}</span>
+                      <button
+                        className="secondary small danger"
+                        disabled={deleting === workout.id}
+                        onClick={() => void deleteWorkout(workout)}
+                      >
+                        {deleting === workout.id ? "Удаляю…" : "Удалить"}
+                      </button>
+                    </div>
                   </div>
                   <p className="date">{workout.date} · {workout.id}</p>
                   {workout.items.length > 0 && (

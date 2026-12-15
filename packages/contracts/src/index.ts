@@ -63,6 +63,11 @@ export const ConfirmResponseSchema = z.object({
   pendingActions: z.array(PendingActionSchema),
 });
 
+export const DeleteWorkoutResponseSchema = z.object({
+  ok: z.boolean(),
+  deletedId: z.string(),
+});
+
 export const HealthResponseSchema = z.object({
   ok: z.boolean(),
   model: z.string(),
@@ -77,4 +82,5 @@ export type ToolTrace = z.infer<typeof ToolTraceSchema>;
 export type PendingAction = z.infer<typeof PendingActionSchema>;
 export type AgentResponse = z.infer<typeof AgentResponseSchema>;
 export type ConfirmResponse = z.infer<typeof ConfirmResponseSchema>;
+export type DeleteWorkoutResponse = z.infer<typeof DeleteWorkoutResponseSchema>;
 export type HealthResponse = z.infer<typeof HealthResponseSchema>;
