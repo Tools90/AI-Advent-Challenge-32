@@ -1,0 +1,13 @@
+﻿node_modules/
+dist/
+build/
+.expo/
+.env
+.env.*
+!.env.example
+*.log
+apps/api/data/
+.vscode/
+api_key.txt
+/artifacts/app-debug.apk
+
