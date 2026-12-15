@@ -238,7 +238,7 @@ const TOOL_DEFS = [
     type: "function",
     function: {
       name: "create_workout",
-      description: "Создать тренировку. Изменяет данные и требует подтверждения.",
+      description: "Создать тренировку, при необходимости сразу с упражнениями. Изменяет данные и требует подтверждения. Если пользователь просит создать тренировку и добавить упражнения, сначала найди упражнения read-инструментами и передай их все в items, чтобы подтвердить всё одним действием.",
       parameters: {
         type: "object",
         required: ["title", "date"],
@@ -246,6 +246,18 @@ const TOOL_DEFS = [
           title: { type: "string" },
           date: { type: "string" },
           notes: { type: "string" },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              required: ["exerciseId", "sets", "reps"],
+              properties: {
+                exerciseId: { type: "string" },
+                sets: { type: "integer" },
+                reps: { type: "integer" },
+              },
+            },
+          },
         },
       },
     },
@@ -312,12 +324,49 @@ function exerciseForTool(exercise: Exercise) {
   return exercise;
 }
 
+function normalizeWorkoutItems(value: unknown): Workout["items"] | { error: string } {
+  if (value === undefined || value === null) return [];
+  if (!Array.isArray(value)) return { error: "items должен быть массивом" };
+  const items: Workout["items"] = [];
+  for (const raw of value) {
+    if (!raw || typeof raw !== "object") return { error: "Некорректное упражнение в items" };
+    const entry = raw as Record<string, unknown>;
+    const exercise = EXERCISES.find((item) => item.id === entry.exerciseId);
+    if (!exercise) return { error: `Упражнение не найдено: ${String(entry.exerciseId ?? "")}` };
+    const sets = Number(entry.sets);
+    const reps = Number(entry.reps);
+    if (!Number.isInteger(sets) || !Number.isInteger(reps) || sets < 1 || sets > 10 || reps < 1 || reps > 100) {
+      return { error: "sets и reps должны быть целыми числами в допустимых пределах" };
+    }
+    const existing = items.find((item) => item.exerciseId === exercise.id);
+    if (existing) {
+      existing.sets = sets;
+      existing.reps = reps;
+    } else {
+      items.push({ exerciseId: exercise.id, sets, reps });
+    }
+  }
+  return items;
+}
+
 function validatePending(tool: string, args: Record<string, unknown>, workouts: Workout[]): PendingAction | { error: string } {
   if (tool === "create_workout") {
     const title = normalize(args.title);
     const date = normalize(args.date);
     if (!title || !date) return { error: "Для создания тренировки нужны title и date" };
-    return { id: randomUUID(), tool, args, description: `Создать тренировку «${args.title}» на ${args.date}` };
+    const items = normalizeWorkoutItems(args.items);
+    if ("error" in items) return items;
+    const exercisesSummary = items.length
+      ? ` с упражнениями: ${items
+          .map((item) => `${EXERCISES.find((exercise) => exercise.id === item.exerciseId)?.name ?? item.exerciseId} ${item.sets}×${item.reps}`)
+          .join(", ")}`
+      : "";
+    return {
+      id: randomUUID(),
+      tool,
+      args: { ...args, items },
+      description: `Создать тренировку «${args.title}» на ${args.date}${exercisesSummary}`,
+    };
   }
   if (tool === "update_workout") {
     const workout = workouts.find((item) => item.id === args.id);
@@ -372,13 +421,14 @@ async function executeReadTool(name: string, args: Record<string, unknown>): Pro
 async function applyPending(action: PendingAction): Promise<{ ok: boolean; data?: unknown; error?: string }> {
   const workouts = await loadWorkouts();
   if (action.tool === "create_workout") {
+    const items = normalizeWorkoutItems(action.args.items);
     const workout: Workout = {
       id: randomUUID(),
       title: String(action.args.title),
       date: String(action.args.date),
       status: "planned",
       notes: String(action.args.notes ?? ""),
-      items: [],
+      items: "error" in items ? [] : items,
     };
     workouts.unshift(workout);
     await saveWorkouts(workouts);
@@ -441,7 +491,7 @@ async function deepSeekChat(messages: ChatMessage[]): Promise<{ content: string 
 function systemPrompt(ragContext: string): string {
   return `Ты AI-тренер внутри приложения. Помогаешь с упражнениями, тренировками и восстановлением.
 Используй инструменты для операций сервиса; не выдумывай данные. Если не хватает обязательных данных, задай уточняющий вопрос.
-Изменяющие операции (create_workout, update_workout, add_exercise_to_workout) backend выполнит только после подтверждения пользователя. Если пользователь просит изменить данные, обязательно вызови соответствующий инструмент изменения; backend сам создаст запрос на подтверждение, не ограничивайся текстовым вопросом. Если запрос содержит несколько шагов (например, создать тренировку, найти упражнения и добавить их), выполняй шаги по порядку; после подтверждения изменения продолжай оставшиеся шаги.
+Изменяющие операции (create_workout, update_workout, add_exercise_to_workout) backend выполнит только после подтверждения пользователя. Если пользователь просит изменить данные, обязательно вызови соответствующий инструмент изменения; backend сам создаст запрос на подтверждение, не ограничивайся текстовым вопросом. Если пользователь просит создать тренировку и добавить в неё упражнения, сначала найди подходящие упражнения read-инструментами, затем передай их все в create_workout в поле items — пользователь должен подтвердить создание тренировки с упражнениями одним действием. Не создавай пустую тренировку и не используй add_exercise_to_workout для новой тренировки, если упражнения можно было включить в create_workout. Если запрос содержит несколько шагов (например, создать тренировку, найти упражнения и добавить их), выполняй шаги по порядку; после подтверждения изменения продолжай оставшиеся шаги.
 Если инструмент вернул ошибку, сообщи пользователю точную проблему.
 Отвечай по-русски, кратко и по делу. Если используешь методические материалы, укажи источник в квадратных скобках.
 Методические материалы:
