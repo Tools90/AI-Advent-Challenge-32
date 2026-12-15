@@ -9,5 +9,6 @@ build/
 apps/api/data/
 .vscode/
 api_key.txt
+apps/mobile/android/
 /artifacts/app-debug.apk
 
