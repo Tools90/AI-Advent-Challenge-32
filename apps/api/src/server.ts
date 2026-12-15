@@ -448,6 +448,16 @@ function systemPrompt(ragContext: string): string {
 ${ragContext || "нет"}`;
 }
 
+function confirmationFallback(result: { ok: boolean; data?: unknown; error?: string }): string {
+  if (!result.ok) return `Не удалось выполнить действие: ${result.error ?? "неизвестная ошибка"}`;
+  const data = result.data as { workout?: Workout; exercise?: string } | undefined;
+  if (data?.workout && data.exercise) {
+    return `Упражнение «${data.exercise}» добавлено в тренировку «${data.workout.title}».`;
+  }
+  if (data?.workout) return `Тренировка «${data.workout.title}» сохранена.`;
+  return "Действие выполнено.";
+}
+
 async function runAgent(messages: ChatMessage[], trace: ToolTrace[], allowWrite = true): Promise<AgentResponse> {
   let current = [...messages];
   for (let step = 0; step < 6; step += 1) {
@@ -595,7 +605,13 @@ app.post("/api/agent/confirm", async (request, reply) => {
     const final = await runAgent(messages, trace, true);
     return ConfirmResponseSchema.parse({ ok: result.ok, answer: final.answer, toolTrace: final.toolTrace, pendingActions: final.pendingActions });
   } catch (error) {
-    return reply.status(503).send({ error: error instanceof Error ? error.message : "Ошибка AI-помощника" });
+    request.log.warn({ err: error, actionId: parsed.data.actionId }, "AI confirmation follow-up failed");
+    return ConfirmResponseSchema.parse({
+      ok: result.ok,
+      answer: confirmationFallback(result),
+      toolTrace: trace,
+      pendingActions: [],
+    });
   }
 });
 
