@@ -12,7 +12,7 @@ import {
 } from "react-native";
 import { StatusBar } from "expo-status-bar";
 import { createApiClient } from "@aitrainer/api-client";
-import type { PendingAction, ToolTrace, Workout } from "@aitrainer/contracts";
+import type { Exercise, PendingAction, ToolTrace, Workout } from "@aitrainer/contracts";
 
 const api = createApiClient({
   baseUrl: process.env.EXPO_PUBLIC_API_URL ?? "http://10.0.2.2:8787",
@@ -32,6 +32,7 @@ const newId = () => Math.random().toString(36).slice(2);
 
 export default function App() {
   const [workouts, setWorkouts] = useState<Workout[]>([]);
+  const [exercises, setExercises] = useState<Exercise[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [text, setText] = useState("");
   const [busy, setBusy] = useState(false);
@@ -40,8 +41,13 @@ export default function App() {
   const [model, setModel] = useState("AI");
 
   async function refresh() {
-    const [workoutData, health] = await Promise.all([api.listWorkouts(), api.health()]);
+    const [workoutData, exerciseData, health] = await Promise.all([
+      api.listWorkouts(),
+      api.listExercises(),
+      api.health(),
+    ]);
     setWorkouts(workoutData.workouts);
+    setExercises(exerciseData.exercises);
     setOnline(health.aiOnline ?? false);
     setModel(health.model);
   }
@@ -125,9 +131,10 @@ export default function App() {
             <Text style={styles.date}>{workout.date} · {workout.id}</Text>
             {workout.items.map((item) => (
               <Text style={styles.item} key={`${workout.id}-${item.exerciseId}`}>
-                {item.exerciseId} — {item.sets}×{item.reps}
+                {exercises.find((exercise) => exercise.id === item.exerciseId)?.name ?? item.exerciseId} — {item.sets}×{item.reps}
               </Text>
             ))}
+            {workout.notes ? <Text style={styles.notes}>{workout.notes}</Text> : null}
           </View>
         ))}
 
@@ -203,6 +210,7 @@ const styles = StyleSheet.create({
   status: { color: "#67e8f9", fontSize: 10, fontFamily: Platform.OS === "ios" ? "Courier" : "monospace" },
   date: { color: "#697d96", fontSize: 10, fontFamily: Platform.OS === "ios" ? "Courier" : "monospace", marginBottom: 4 },
   item: { color: "#b3c1d4", fontSize: 12, lineHeight: 19 },
+  notes: { color: "#7d91aa", fontSize: 11, lineHeight: 17, marginTop: 4 },
   chat: { gap: 9 },
   msg: { padding: 12, borderWidth: 1, borderColor: "#22334a", borderRadius: 13, backgroundColor: "#0b1422", gap: 5 },
   user: { backgroundColor: "#12345c", borderColor: "#1d4ed8" },
@@ -221,3 +229,6 @@ const styles = StyleSheet.create({
   wide: { marginTop: 2 },
   disabled: { opacity: 0.5 },
 });
+
+
+
