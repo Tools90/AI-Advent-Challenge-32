@@ -441,7 +441,7 @@ async function deepSeekChat(messages: ChatMessage[]): Promise<{ content: string 
 function systemPrompt(ragContext: string): string {
   return `Ты AI-тренер внутри приложения. Помогаешь с упражнениями, тренировками и восстановлением.
 Используй инструменты для операций сервиса; не выдумывай данные. Если не хватает обязательных данных, задай уточняющий вопрос.
-Изменяющие операции (create_workout, update_workout, add_exercise_to_workout) backend выполнит только после подтверждения пользователя. Если пользователь просит изменить данные, обязательно вызови соответствующий инструмент изменения; backend сам создаст запрос на подтверждение, не ограничивайся текстовым вопросом.
+Изменяющие операции (create_workout, update_workout, add_exercise_to_workout) backend выполнит только после подтверждения пользователя. Если пользователь просит изменить данные, обязательно вызови соответствующий инструмент изменения; backend сам создаст запрос на подтверждение, не ограничивайся текстовым вопросом. Если запрос содержит несколько шагов (например, создать тренировку, найти упражнения и добавить их), выполняй шаги по порядку; после подтверждения изменения продолжай оставшиеся шаги.
 Если инструмент вернул ошибку, сообщи пользователю точную проблему.
 Отвечай по-русски, кратко и по делу. Если используешь методические материалы, укажи источник в квадратных скобках.
 Методические материалы:
@@ -470,14 +470,14 @@ async function runAgent(messages: ChatMessage[], trace: ToolTrace[], allowWrite 
         pendingActions: [],
       });
     }
-    current.push({ role: "assistant", content: assistant.content ?? null, tool_calls: toolCalls });
+    const toolMessages: ChatMessage[] = [];
     for (const call of toolCalls) {
       let args: Record<string, unknown> = {};
       try {
         args = JSON.parse(call.function.arguments || "{}") as Record<string, unknown>;
       } catch {
         const error = { ok: false, error: "Аргументы инструмента не являются JSON" };
-        current.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(error) });
+        toolMessages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(error) });
         trace.push({ name: call.function.name, args: {}, ok: false, summary: "некорректные аргументы" });
         continue;
       }
@@ -485,7 +485,7 @@ async function runAgent(messages: ChatMessage[], trace: ToolTrace[], allowWrite 
       if (writeTool) {
         if (!allowWrite) {
           const error = { ok: false, error: "Изменения требуют подтверждения пользователя" };
-          current.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(error) });
+          toolMessages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(error) });
           trace.push({ name: call.function.name, args, ok: false, summary: "требуется подтверждение" });
           continue;
         }
@@ -493,11 +493,15 @@ async function runAgent(messages: ChatMessage[], trace: ToolTrace[], allowWrite 
         const prepared = validatePending(call.function.name, args, workouts);
         if ("error" in prepared) {
           const error = { ok: false, error: prepared.error };
-          current.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(error) });
+          toolMessages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(error) });
           trace.push({ name: call.function.name, args, ok: false, summary: prepared.error });
           continue;
         }
-        pendingStore.set(prepared.id, { action: prepared, messages: current, toolCallId: call.id, createdAt: Date.now() });
+        const pendingMessages: ChatMessage[] = [
+          ...current,
+          { role: "assistant", content: assistant.content ?? null, tool_calls: [call] },
+        ];
+        pendingStore.set(prepared.id, { action: prepared, messages: pendingMessages, toolCallId: call.id, createdAt: Date.now() });
         trace.push({ name: call.function.name, args, ok: true, summary: "ожидает подтверждения", confirmationRequired: true });
         return AgentResponseSchema.parse({
           answer: `Нужно подтверждение: ${prepared.description}`,
@@ -506,7 +510,7 @@ async function runAgent(messages: ChatMessage[], trace: ToolTrace[], allowWrite 
         });
       }
       const result = await executeReadTool(call.function.name, args);
-      current.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
+      toolMessages.push({ role: "tool", tool_call_id: call.id, content: JSON.stringify(result) });
       trace.push({
         name: call.function.name,
         args,
@@ -514,6 +518,11 @@ async function runAgent(messages: ChatMessage[], trace: ToolTrace[], allowWrite 
         summary: result.ok ? textSummary(result.data) : result.error ?? "ошибка",
       });
     }
+    current = [
+      ...current,
+      { role: "assistant", content: assistant.content ?? null, tool_calls: toolCalls },
+      ...toolMessages,
+    ];
   }
   return AgentResponseSchema.parse({
     answer: "Не удалось завершить цепочку инструментов за разумное число шагов.",
@@ -598,7 +607,7 @@ app.post("/api/agent/confirm", async (request, reply) => {
     { role: "tool", tool_call_id: record.toolCallId, content: JSON.stringify(result) },
     {
       role: "system",
-      content: "Пользователь подтвердил действие. Изменение уже выполнено backend. Сообщи пользователю результат как завершённое действие, не проси подтвердить ещё раз.",
+      content: "Пользователь подтвердил действие. Изменение уже выполнено backend. Не повторяй уже выполненное действие и не проси подтвердить его ещё раз. Если в исходном запросе пользователя остались другие шаги (например, найти упражнения и добавить их в тренировку), продолжи выполнение через инструменты; для новых изменений backend создаст отдельное подтверждение.",
     },
   ];
   try {
